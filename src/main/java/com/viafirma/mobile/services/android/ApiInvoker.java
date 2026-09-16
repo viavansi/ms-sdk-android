@@ -41,6 +41,7 @@ import javax.net.ssl.X509TrustManager;
 
 import okhttp3.CertificatePinner;
 import okhttp3.ConnectionPool;
+import okhttp3.ConnectionSpec;
 import okhttp3.FormBody;
 import okhttp3.MediaType;
 import okhttp3.MultipartBody;
@@ -48,10 +49,17 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import okhttp3.TlsVersion;
 import se.akerfeldt.okhttp.signpost.OkHttpOAuthConsumer;
 import se.akerfeldt.okhttp.signpost.SigningInterceptor;
 
 public class ApiInvoker {
+  private static final List<ConnectionSpec> CONNECTION_SPECS = Arrays.asList(
+          new ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)
+                  .tlsVersions(TlsVersion.TLS_1_3, TlsVersion.TLS_1_2)
+                  .build(),
+          ConnectionSpec.CLEARTEXT);
+
   private static ApiInvoker INSTANCE = new ApiInvoker();
   private Map<String, String> defaultHeaderMap = new HashMap<String, String>();
   private boolean isDebug = false;
@@ -72,6 +80,7 @@ public class ApiInvoker {
   SSLSocketFactory sslSocketFactory;
   Gson gsonSerializer;
   List<String[]> sslPinning = null;
+  boolean allowLegacyTls = false;
   
   public void setReadTimeout(long timeoutSeconds) {
     this.timeoutSeconds = timeoutSeconds;
@@ -145,6 +154,15 @@ public class ApiInvoker {
         this.sslPinning = sslPinning;
     }
 
+    public boolean isAllowLegacyTls() {
+        return allowLegacyTls;
+    }
+
+    /** Si es true delega la negociacion TLS en los defaults de OkHttp (permite TLS 1.0/1.1). */
+    public void setAllowLegacyTls(boolean allowLegacyTls) {
+        this.allowLegacyTls = allowLegacyTls;
+    }
+
     public void enableDebug() {
     isDebug = true;
   }
@@ -201,7 +219,7 @@ public class ApiInvoker {
           }
         }
 
-        SSLContext sslContext = SSLContext.getInstance("TLSv1.2");
+        SSLContext sslContext = SSLContext.getInstance("TLS");
         if (trustManager != null && defaultTrustManager != null) {
 			TrustManager compositeTrustManager = new CompositeX509TrustManager(trustManager, defaultTrustManager);
             sslContext.init(null, new TrustManager[] {compositeTrustManager}, new SecureRandom());
@@ -220,6 +238,15 @@ public class ApiInvoker {
             throw e2;
         }
 	}
+
+    private void applyTlsPolicy(OkHttpClient.Builder clientBuilder) {
+        if (sslSocketFactory != null) {
+            clientBuilder.sslSocketFactory(sslSocketFactory);
+        }
+        if (!allowLegacyTls) {
+            clientBuilder.connectionSpecs(CONNECTION_SPECS);
+        }
+    }
 
     public CertificatePinner createCertificatePinner() {
       try {
@@ -345,9 +372,7 @@ public class ApiInvoker {
                 .connectionPool(connectionPool)
                 .writeTimeout(timeoutSeconds, TimeUnit.SECONDS);
 
-        if(sslSocketFactory != null){
-            clientBuilder.sslSocketFactory(sslSocketFactory);
-        }
+        applyTlsPolicy(clientBuilder);
         if (sslPinning != null) {
             CertificatePinner certificatePinner = createCertificatePinner();
             clientBuilder.certificatePinner(certificatePinner);
@@ -384,9 +409,7 @@ public class ApiInvoker {
             clientBuilder.addInterceptor(new SigningInterceptor(consumer));
         }
 
-        if(sslSocketFactory != null){
-            clientBuilder.sslSocketFactory(sslSocketFactory);
-        }
+        applyTlsPolicy(clientBuilder);
         if (sslPinning != null) {
             CertificatePinner certificatePinner = createCertificatePinner();
             clientBuilder.certificatePinner(certificatePinner);
@@ -423,9 +446,7 @@ public class ApiInvoker {
         clientBuilder.addInterceptor(new SigningInterceptor(consumer));
     }
 
-    if(sslSocketFactory != null){
-    	clientBuilder.sslSocketFactory(sslSocketFactory);
-    }
+    applyTlsPolicy(clientBuilder);
       if (sslPinning != null) {
           CertificatePinner certificatePinner = createCertificatePinner();
           clientBuilder.certificatePinner(certificatePinner);
