@@ -56,11 +56,11 @@ dependencies {
 	// Maven publishing
     deployerJars 'org.apache.maven.wagon:wagon-http:2.2'
 
-    api 'com.google.code.gson:gson:2.2.+'
+    api 'com.google.code.gson:gson:2.13.2'
 
     api 'com.wordnik:swagger-annotations:1.5.1-M1'
 
-    api 'com.squareup.okhttp3:okhttp:3.14.9'
+    api 'com.squareup.okhttp3:okhttp:4.12.0'
     api 'se.akerfeldt:okhttp-signpost:1.1.0'
     api 'oauth.signpost:signpost-core:1.2.1.2'
     api 'org.apache.commons:commons-lang3:3.4'
@@ -73,13 +73,13 @@ afterEvaluate {
                 from components.release
                 groupId = "com.viafirma"
                 artifactId = "ms-sdk-android"
-                version = "3.7.88"
+                version = "3.7.89"
             }
             snapshot(MavenPublication) {
                 from components.release
                 groupId = "com.viafirma"
                 artifactId = "ms-sdk-android"
-                version = "3.7.88-SNAPSHOT"
+                version = "3.7.89-SNAPSHOT"
             }
         }
         repositories {

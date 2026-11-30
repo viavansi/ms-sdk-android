@@ -78,6 +78,7 @@ public class ApiInvoker {
   long connectTimeout = 30;
   int timeoutRetryAttempts = 0;
   SSLSocketFactory sslSocketFactory;
+  X509TrustManager sslTrustManager;
   Gson gsonSerializer;
   List<String[]> sslPinning = null;
   boolean allowLegacyTls = false;
@@ -221,15 +222,18 @@ public class ApiInvoker {
 
         SSLContext sslContext = SSLContext.getInstance("TLS");
         if (trustManager != null && defaultTrustManager != null) {
-			TrustManager compositeTrustManager = new CompositeX509TrustManager(trustManager, defaultTrustManager);
+			X509TrustManager compositeTrustManager = new CompositeX509TrustManager(trustManager, defaultTrustManager);
             sslContext.init(null, new TrustManager[] {compositeTrustManager}, new SecureRandom());
             sslSocketFactory = sslContext.getSocketFactory();
+            sslTrustManager = compositeTrustManager;
         } else if (trustManager != null) {
             sslContext.init(null, new TrustManager[] {trustManager}, new SecureRandom());
             sslSocketFactory = sslContext.getSocketFactory();
+            sslTrustManager = trustManager;
         } else if (defaultTrustManager != null) {
             sslContext.init(null, new TrustManager[] {defaultTrustManager}, new SecureRandom());
             sslSocketFactory = sslContext.getSocketFactory();
+            sslTrustManager = defaultTrustManager;
         }
 
         if (e1 != null) {
@@ -240,8 +244,8 @@ public class ApiInvoker {
 	}
 
     private void applyTlsPolicy(OkHttpClient.Builder clientBuilder) {
-        if (sslSocketFactory != null) {
-            clientBuilder.sslSocketFactory(sslSocketFactory);
+        if (sslSocketFactory != null && sslTrustManager != null) {
+            clientBuilder.sslSocketFactory(sslSocketFactory, sslTrustManager);
         }
         if (!allowLegacyTls) {
             clientBuilder.connectionSpecs(CONNECTION_SPECS);
