@@ -82,9 +82,11 @@ public class ApiInvoker {
   Gson gsonSerializer;
   List<String[]> sslPinning = null;
   boolean allowLegacyTls = false;
+  private OkHttpClient baseClient;
   
   public void setReadTimeout(long timeoutSeconds) {
     this.timeoutSeconds = timeoutSeconds;
+    invalidateBaseClient();
   }
 
   public long getReadTimeout() {
@@ -93,6 +95,7 @@ public class ApiInvoker {
   
   public void setConnectTimeout(long timeoutSeconds) {
   	this.connectTimeout = timeoutSeconds;
+  	invalidateBaseClient();
   }
   
   public long getConnectTimeout() {
@@ -153,6 +156,7 @@ public class ApiInvoker {
 
     public void setSslPinning(List<String[]> sslPinning) {
         this.sslPinning = sslPinning;
+        invalidateBaseClient();
     }
 
     public boolean isAllowLegacyTls() {
@@ -162,6 +166,7 @@ public class ApiInvoker {
     /** Si es true delega la negociacion TLS en los defaults de OkHttp (permite TLS 1.0/1.1). */
     public void setAllowLegacyTls(boolean allowLegacyTls) {
         this.allowLegacyTls = allowLegacyTls;
+        invalidateBaseClient();
     }
 
     public void enableDebug() {
@@ -236,6 +241,8 @@ public class ApiInvoker {
             sslTrustManager = defaultTrustManager;
         }
 
+        invalidateBaseClient();
+
         if (e1 != null) {
             throw e1;
         } else if (e2 != null) {
@@ -250,6 +257,44 @@ public class ApiInvoker {
         if (!allowLegacyTls) {
             clientBuilder.connectionSpecs(CONNECTION_SPECS);
         }
+    }
+
+    private synchronized OkHttpClient getBaseClient() {
+        if (baseClient == null) {
+            OkHttpClient.Builder clientBuilder = new OkHttpClient.Builder()
+                    .connectTimeout(connectTimeout, TimeUnit.SECONDS)
+                    .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+                    .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
+                    .connectionPool(connectionPool);
+            applyTlsPolicy(clientBuilder);
+            if (sslPinning != null) {
+                CertificatePinner certificatePinner = createCertificatePinner();
+                clientBuilder.certificatePinner(certificatePinner);
+            }
+            baseClient = clientBuilder.build();
+        }
+        return baseClient;
+    }
+
+    private synchronized void invalidateBaseClient() {
+        baseClient = null;
+    }
+
+    private OkHttpClient createAuthenticatedClient() throws ApiException {
+        OkHttpClient.Builder clientBuilder = getBaseClient().newBuilder();
+        if (tokenProvider != null) {
+            String accessToken = tokenProvider.getRefreshToken(); // Refresh token if needed
+            if (accessToken != null) {
+                clientBuilder.addInterceptor(new AuthorizationInterceptor(accessToken));
+            }
+        } else if (consumerKey != null && consumerSecret != null) {
+            OkHttpOAuthConsumer consumer = new OkHttpOAuthConsumer(consumerKey, consumerSecret);
+            if (token != null && tokenSecret != null) {
+                consumer.setTokenWithSecret(token, tokenSecret);
+            }
+            clientBuilder.addInterceptor(new SigningInterceptor(consumer));
+        }
+        return clientBuilder.build();
     }
 
     public CertificatePinner createCertificatePinner() {
@@ -370,19 +415,7 @@ public class ApiInvoker {
     }
     
    	public InputStream download(String url) throws ApiException, IOException{
-        OkHttpClient.Builder clientBuilder = new OkHttpClient.Builder()
-                .connectTimeout(connectTimeout, TimeUnit.SECONDS)
-                .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
-                .connectionPool(connectionPool)
-                .writeTimeout(timeoutSeconds, TimeUnit.SECONDS);
-
-        applyTlsPolicy(clientBuilder);
-        if (sslPinning != null) {
-            CertificatePinner certificatePinner = createCertificatePinner();
-            clientBuilder.certificatePinner(certificatePinner);
-        }
-
-        OkHttpClient client = clientBuilder.build();
+        OkHttpClient client = getBaseClient();
         Request request = new Request.Builder().url(url).build();
 
         Response response = client.newCall(request).execute();
@@ -394,32 +427,7 @@ public class ApiInvoker {
     
     public InputStream downloadSecure(String url) throws ApiException, IOException{
 
-        OkHttpClient.Builder clientBuilder = new OkHttpClient.Builder()
-                .connectTimeout(connectTimeout, TimeUnit.SECONDS)
-                .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
-                .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
-                .connectionPool(connectionPool);
-
-        if (tokenProvider != null) {
-            String accessToken = tokenProvider.getRefreshToken(); // Refresh token if needed
-            if (accessToken != null) {
-                clientBuilder.addInterceptor(new AuthorizationInterceptor(accessToken));
-            }
-        } else if (consumerKey != null && consumerSecret != null) {
-            OkHttpOAuthConsumer consumer = new OkHttpOAuthConsumer(consumerKey, consumerSecret);
-            if (token != null && tokenSecret != null) {
-                consumer.setTokenWithSecret(token, tokenSecret);
-            }
-            clientBuilder.addInterceptor(new SigningInterceptor(consumer));
-        }
-
-        applyTlsPolicy(clientBuilder);
-        if (sslPinning != null) {
-            CertificatePinner certificatePinner = createCertificatePinner();
-            clientBuilder.certificatePinner(certificatePinner);
-        }
-
-        OkHttpClient client = clientBuilder.build();
+        OkHttpClient client = createAuthenticatedClient();
         Request request = new Request.Builder().url(url).build();
 
         Response response = client.newCall(request).execute();
@@ -431,32 +439,7 @@ public class ApiInvoker {
 
   private String invokeAPI_(String path, String method, Map<String, String> queryParams, Object body, Map<String, String> headerParams, Map<String, String> formParams, String contentType) throws ApiException, IOException {
     
-	OkHttpClient.Builder clientBuilder = new OkHttpClient.Builder()
-            .connectTimeout(connectTimeout, TimeUnit.SECONDS)
-            .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
-            .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
-            .connectionPool(connectionPool);
-
-    if (tokenProvider != null) {
-        String accessToken = tokenProvider.getRefreshToken(); // Refresh token if needed
-        if (accessToken != null) {
-            clientBuilder.addInterceptor(new AuthorizationInterceptor(accessToken));
-        }
-    } else if (consumerKey != null && consumerSecret != null) {
-        OkHttpOAuthConsumer consumer = new OkHttpOAuthConsumer(consumerKey, consumerSecret);
-        if (token != null && tokenSecret != null) {
-            consumer.setTokenWithSecret(token, tokenSecret);
-        }
-        clientBuilder.addInterceptor(new SigningInterceptor(consumer));
-    }
-
-    applyTlsPolicy(clientBuilder);
-      if (sslPinning != null) {
-          CertificatePinner certificatePinner = createCertificatePinner();
-          clientBuilder.certificatePinner(certificatePinner);
-      }
-
-    OkHttpClient client = clientBuilder.build();
+	OkHttpClient client = createAuthenticatedClient();
 
     StringBuilder b = new StringBuilder();
 
